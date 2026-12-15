@@ -212,7 +212,7 @@ class H(BaseHTTPRequestHandler):
             if not i or i not in AG:
                 return self.out(401, "{}")
             cmd = p[5:]
-            if cmd in ("limit", "lock", "msg", "block", "unblock", "snap", "live"):
+            if cmd in ("limit", "lock", "msg", "block", "unblock", "snap", "live", "quality"):
                 with L:
                     if len(AG[i]["cmds"]) < 20:
                         AG[i]["cmds"].append({"p": cmd, "d": d})
@@ -365,6 +365,7 @@ footer{grid-column:2;display:flex;justify-content:space-between;align-items:cent
        <button class="btn p" id="lv" onclick="toggleLive()">Canlı izle</button>
        <button class="btn" onclick="full()">Tam ekran</button>
        <button class="btn" onclick="zoom()">Yakınlaştır</button>
+       <select id="qual" onchange="setQ(this.value)" aria-label="Görüntü kalitesi"><option value="auto">Kalite: otomatik</option><option value="fast">Kalite: hızlı</option><option value="sharp">Kalite: net</option></select>
        <select id="fit" onchange="fitMode()" aria-label="Görünüm modu"><option value="contain">Sığdır</option><option value="cover">Doldur</option></select>
        <button class="btn" disabled title="Henüz yok">Uzak fare (yakında)</button>
       </div>
@@ -462,7 +463,13 @@ function render(){
  if(ph){$('calls').innerHTML=S.calls.length?S.calls.map(c=>'<div class="row"><span>'+esc(c[0])+' <span class="mute">'+esc(c[1])+'</span></span><span class="mute">'+esc(c[2])+'</span></div>').join(''):'<span class="mute">Kayıt yok veya izin verilmedi.</span>';
   $('msgs').innerHTML=S.msgs.length?S.msgs.map(m=>'<div><div class="row"><b>'+esc(m[0])+'</b><span class="mute">'+esc(m[2])+'</span></div>'+esc(m[1])+'</div>').join(''):'<span class="mute">Kayıt yok veya izin verilmedi.</span>'}
  if(S.screen===false){live=false;$('lv').textContent='Canlı izle';$('lv').disabled=$('snapb').disabled=true;$('scr').textContent='Bu cihaz ekran paylaşımına izin vermiyor.'}
- else{$('lv').disabled=$('snapb').disabled=false;if(live&&S.stream)$('scr').textContent='Canlı: cihaz saniyede '+S.stream.fps+' kare gönderiyor ('+S.stream.fmt+', '+S.stream.kb+' KB/kare, '+S.stream.w+' px)'+(S.stream.fmt==='PNG'?' - YAVAŞ: cihaza Pillow kurun':'')}
+ else{$('lv').disabled=$('snapb').disabled=false;if(live&&S.stream){const t=S.stream,vf=fr.length>2?(fr.length-1)/((fr[fr.length-1]-fr[0])/1000):0;let tip='';
+  if(t.fmt==='PNG')tip=' → YAVAŞ NEDENİ: cihazda Pillow yok (program kendisi kurmayı dener, birkaç dakika bekleyip tekrar deneyin).';
+  else if(t.rtt>500)tip=' → Sunucu uzak/yavaş: Render sunucusunu Frankfurt bölgesinde açın.';
+  else if(t.fps<5&&t.kb>40)tip=' → Cihazın internet yüklemesi yavaş: “Kalite: hızlı” seçin.';
+  else if(t.fps>=6&&vf&&vf<t.fps*0.6)tip=' → Cihaz hızlı gönderiyor, yavaşlık sunucu→telefon hattında.';
+  else if(t.fps>=6)tip=' → Gönderim iyi.';
+  $('scr').textContent='Canlı: cihaz '+t.fps+' kare/sn ('+t.fmt+', '+t.kb+' KB, '+t.w+' px) · yakalama '+t.cap+' ms · gönderim '+t.rtt+' ms · telefona ulaşan '+vf.toFixed(1)+' kare/sn'+tip}}
  $('livetag').textContent=live?'● Canlı izleme aktif':'';$('livetag').style.color='var(--brand)';
  if(!okLoad){okLoad=1;nav()}else nav();
 }
@@ -475,7 +482,7 @@ function block(){const a=$('blk').value.trim();if(!a)return toast('Program adın
 function setTheme(v){const r=document.documentElement;if(v==='auto')r.removeAttribute('data-theme');else r.setAttribute('data-theme',v);try{localStorage.setItem('theme',v)}catch(e){}}
 try{const t=localStorage.getItem('theme');if(t){setTheme(t);$('theme').value=t}}catch(e){}
 /* canlı ekran */
-function show(b,r){const u=URL.createObjectURL(b);const i=$('shot');i.src=u;i.style.display='block';$('ph').style.display='none';if(u0)URL.revokeObjectURL(u0);u0=u;const a=r&&r.headers.get('X-Age');if(!live)$('scr').textContent='Kare: '+new Date().toLocaleTimeString('tr-TR')+(a?' ('+a+' sn önce alındı)':'')}
+function show(b,r){const u=URL.createObjectURL(b);const i=$('shot');i.src=u;i.style.display='block';$('ph').style.display='none';if(u0)URL.revokeObjectURL(u0);u0=u;fr.push(Date.now());while(fr.length&&Date.now()-fr[0]>5000)fr.shift();const a=r&&r.headers.get('X-Age');if(!live)$('scr').textContent='Kare: '+new Date().toLocaleTimeString('tr-TR')+(a?' ('+a+' sn önce alındı)':'')}
 async function frame(){try{const r=await fetch('/api/frame?since=0&t='+Date.now());if(r.status!=200)return;seq=+(r.headers.get('X-Seq')||0);show(await r.blob(),r)}catch(e){}}
 const sleep=ms=>new Promise(z=>setTimeout(z,ms));let curRd=null;
 function idx(b,p){for(let i=0;i+p.length<=b.length;i++){let k=0;while(k<p.length&&b[i+k]===p[k])k++;if(k===p.length)return i}return -1}
@@ -497,6 +504,7 @@ function watch(){go('home');window.scrollTo(0,0);snap()}
 function full(){const b=$('shotbox');(b.requestFullscreen||b.webkitRequestFullscreen||function(){}).call(b)}
 function zoom(){z=(z+1)%3;const i=$('shot');i.style.transform='scale('+[1,1.7,2.6][z]+')'}
 $('shot').onclick=e=>{const r=e.currentTarget.getBoundingClientRect();e.currentTarget.style.transformOrigin=((e.clientX-r.left)/r.width*100)+'% '+((e.clientY-r.top)/r.height*100)+'%'};
+function setQ(v){api('quality',{mode:v});toast('Görüntü kalitesi: '+({auto:'otomatik',fast:'hızlı (düşük netlik)',sharp:'net'}[v]))}
 function fitMode(){$('shot').style.objectFit=$('fit').value}
 setInterval(()=>{if(live)api('live')},8000);
 
