@@ -138,7 +138,8 @@ class H(BaseHTTPRequestHandler):
             if not a:
                 return self.out(401, "{}")
             try:
-                after = int(parse_qs(urlparse(self.path).query).get("after", ["0"])[0])
+                qs = parse_qs(urlparse(self.path).query)
+                after = int((qs.get("after") or qs.get("since") or ["0"])[0])
             except Exception:
                 after = 0
             end = time.time() + 8  # yeni kare gelene kadar en fazla 8 sn bekle (long-poll)
@@ -417,7 +418,7 @@ const IC={home:'M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10',monitor:'M3 4h18v12H3zM8 20
 const ico=(n,s)=>'<svg viewBox="0 0 24 24" width="'+(s||20)+'" height="'+(s||20)+'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+IC[n]+'"/></svg>';
 const NAV=[['home','Genel Bakış','home'],['device','Cihaz Yönetimi','monitor'],['apps','Uygulamalar','grid'],['alerts','Bildirimler','bell'],['calls','Aramalar','phone',1],['msgs','Mesajlar','chat',1],['sites','Siteler','globe'],['time','Ekran Süresi','clock'],['settings','Ayarlar','sl']];
 const TT={home:['Ebeveyn Kontrol Paneli','Çocuğunuzun güvenliği her zaman sizin kontrolünüzde...'],device:['Cihaz Yönetimi','Kilitle, mesaj gönder, süre sınırı koy, program engelle'],apps:['Uygulamalar','Bugün hangi uygulama ne kadar kullanıldı'],alerts:['Bildirimler','Dikkat etmeniz gereken durumlar'],calls:['Aramalar','Telefondaki son aramalar'],msgs:['Mesajlar','Telefondaki son SMS\'ler'],sites:['Siteler','Ziyaret edilen siteler ve açık sekmeler'],time:['Ekran Süresi','Günlük kullanım ve haftalık grafik'],settings:['Ayarlar','Görünüm ve oturum']};
-let dseq=0,S=null,view='home',ph=false,alerts=0,live=false,u0=null,fr=[],seq=0,pumping=false,lt=0,z=0,okLoad=0;
+let dOK=false,nextD=0,dseq=0,S=null,view='home',ph=false,alerts=0,live=false,u0=null,fr=[],seq=0,pumping=false,lt=0,z=0,okLoad=0;
 const fm=s=>{s=Math.round(s);const h=Math.floor(s/3600),m=Math.round(s%3600/60);return h?h+' sa '+m+' dk':m+' dk'};
 const toast=t=>{const e=$('toast');e.textContent=t;e.classList.remove('hide');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.add('hide'),2600)};
 const friendly=e=>({'chrome.exe':'Google Chrome','msedge.exe':'Microsoft Edge','firefox.exe':'Firefox','opera.exe':'Opera','brave.exe':'Brave','winword.exe':'Microsoft Word','excel.exe':'Microsoft Excel','whatsapp.exe':'WhatsApp','discord.exe':'Discord','explorer.exe':'Dosya Gezgini'}[e]||String(e).replace(/\.exe$/i,'').replace(/^./,c=>c.toUpperCase()));
@@ -464,7 +465,7 @@ function render(){
   $('msgs').innerHTML=S.msgs.length?S.msgs.map(m=>'<div><div class="row"><b>'+esc(m[0])+'</b><span class="mute">'+esc(m[2])+'</span></div>'+esc(m[1])+'</div>').join(''):'<span class="mute">Kayıt yok veya izin verilmedi.</span>'}
  if(S.screen===false){live=false;$('lv').textContent='Canlı izle';$('lv').disabled=$('snapb').disabled=true;$('scr').textContent='Bu cihaz ekran paylaşımına izin vermiyor.'}
  else{$('lv').disabled=$('snapb').disabled=false;if(live&&S.stream){const t=S.stream,vf=fr.length>2?(fr.length-1)/((fr[fr.length-1]-fr[0])/1000):0;let tip='';const via=t.via==='direct'?'doğrudan (hızlı)':'Render üzerinden (yavaş, aylık 5 GB kotayı doldurur)';
-  if(t.via!=='direct')tip=' → HIZLANDIRMAK İÇİN: çocuğun bilgisayarına cloudflared kurun (PowerShell: winget install Cloudflare.cloudflared) ve programı yeniden açın. Bu olunca görüntü Render’a hiç uğramadan doğrudan size gelir.';
+  if(t.via!=='direct')tip=S.direct?' → Doğrudan hızlı bağlantı henüz telefonunuzdan açılamadı, Render üzerinden gidiyor (Cloudflare’in yeni adresi 1-2 dakikada çözülür, otomatik geçer).':' → HIZLANDIRMAK İÇİN: çocuğun bilgisayarında program penceresindeki “Hızlı bağlantı” satırı hazır olmalı (cloudflared otomatik inmezse PowerShell: winget install Cloudflare.cloudflared) ve programı yeniden açın.';
   else if(t.fmt==='PNG')tip=' → YAVAŞ NEDENİ: cihazda Pillow yok (program kendisi kurmayı dener, birkaç dakika bekleyip tekrar deneyin).';
   else if(t.rtt>500)tip=' → Sunucu uzak/yavaş: Render sunucusunu Frankfurt bölgesinde açın.';
   else if(t.fps<5&&t.kb>40)tip=' → Cihazın internet yüklemesi yavaş: “Kalite: hızlı” seçin.';
@@ -484,8 +485,8 @@ function setTheme(v){const r=document.documentElement;if(v==='auto')r.removeAttr
 try{const t=localStorage.getItem('theme');if(t){setTheme(t);$('theme').value=t}}catch(e){}
 /* canlı ekran */
 function show(b,r){const u=URL.createObjectURL(b);const i=$('shot');i.src=u;i.style.display='block';$('ph').style.display='none';if(u0)URL.revokeObjectURL(u0);u0=u;fr.push(Date.now());while(fr.length&&Date.now()-fr[0]>5000)fr.shift();const a=r&&r.headers.get('X-Age');if(!live)$('scr').textContent='Kare: '+new Date().toLocaleTimeString('tr-TR')+(a?' ('+a+' sn önce alındı)':'')}
-async function directOnce(D,after){const r=await fetch(D.url+'/f?k='+encodeURIComponent(D.key)+'&after='+after+'&t='+Date.now());if(r.status==204)return true;if(r.status!=200)return false;dseq=+(r.headers.get('X-Seq')||0);show(await r.blob(),r);return true}
-async function frame(){try{if(S&&S.direct){await directOnce(S.direct,0);return}const r=await fetch('/api/frame?since=0&t='+Date.now());if(r.status!=200)return;seq=+(r.headers.get('X-Seq')||0);show(await r.blob(),r)}catch(e){}}
+async function directOnce(D,after){const c=new AbortController(),tm=setTimeout(()=>c.abort(),7000);try{const r=await fetch(D.url+'/f?k='+encodeURIComponent(D.key)+'&after='+after+'&t='+Date.now(),{signal:c.signal});if(r.status==204)return 1;if(r.status!=200)return 0;dseq=+(r.headers.get('X-Seq')||0);show(await r.blob(),r);return 2}catch(e){return 0}finally{clearTimeout(tm)}}
+async function frame(){try{if(S&&S.direct&&(await directOnce(S.direct,0))===2)return;const r=await fetch('/api/frame?after=0&t='+Date.now());if(r.status!=200)return;seq=+(r.headers.get('X-Seq')||0);show(await r.blob(),r)}catch(e){}}
 const sleep=ms=>new Promise(z=>setTimeout(z,ms));let curRd=null;
 function idx(b,p){for(let i=0;i+p.length<=b.length;i++){let k=0;while(k<p.length&&b[i+k]===p[k])k++;if(k===p.length)return i}return -1}
 async function streamOnce(){const r=await fetch('/api/stream?t='+Date.now());if(r.status!=200||!r.body)return false;const rd=r.body.getReader(),dec=new TextDecoder();curRd=rd;let buf=new Uint8Array(0),got=false;
@@ -493,10 +494,17 @@ async function streamOnce(){const r=await fetch('/api/stream?t='+Date.now());if(
   for(;;){const he=idx(buf,[13,10,13,10]);if(he<0)break;const head=dec.decode(buf.subarray(0,he));const m=/content-length:\s*(\d+)/i.exec(head);if(!m){buf=buf.slice(he+4);continue}
    const n=+m[1];if(buf.length<he+4+n)break;const t=/content-type:\s*(image\/[a-z]+)/i.exec(head);show(new Blob([buf.slice(he+4,he+4+n)],{type:t?t[1]:'image/jpeg'}));got=true;buf=buf.slice(he+4+n)}}}
  finally{try{rd.cancel()}catch(e){}}return got}
-async function pumpOnce(){try{const r=await fetch('/api/frame?since='+seq+'&t='+Date.now());if(r.status==200){seq=+(r.headers.get('X-Seq')||seq);show(await r.blob(),r)}else if(r.status!=204)await sleep(1500)}catch(e){await sleep(1500)}}
-async function run(){if(pumping)return;pumping=true;let fails=0,dfails=0;dseq=0;while(live){
- if(S&&S.direct&&dfails<3){try{dfails=(await directOnce(S.direct,dseq))?0:dfails+1}catch(e){dfails++;await sleep(500)}continue}
- if(fails<3){try{fails=(await streamOnce())?0:fails+1}catch(e){fails++;await sleep(800)}}else await pumpOnce()}pumping=false}
+async function pumpOnce(){try{const r=await fetch('/api/frame?after='+seq+'&t='+Date.now());if(r.status==200){seq=+(r.headers.get('X-Seq')||seq);show(await r.blob(),r);await sleep(30)}else if(r.status!=204)await sleep(1500)}catch(e){await sleep(1500)}}
+async function run(){if(pumping)return;pumping=true;let fails=0;dseq=0;dOK=false;nextD=0;
+ while(live){
+  if(S&&S.direct&&(dOK||Date.now()>=nextD)){
+   const ok=(await directOnce(S.direct,dseq))>0;
+   if(ok!==dOK){dOK=ok;api('live',{via:ok?'direct':'relay'})}
+   if(ok)continue;
+   nextD=Date.now()+15000}
+  if(S&&S.direct){await pumpOnce();continue}
+  if(fails<3){try{fails=(await streamOnce())?0:fails+1}catch(e){fails++;await sleep(800)}}else await pumpOnce()}
+ dOK=false;pumping=false}
 function snap(){$('scr').textContent='Ekran görüntüsü isteniyor, birkaç saniye bekleyin...';api('snap');setTimeout(frame,4000);setTimeout(frame,8000)}
 const PH0=$('ph').textContent;
 function toggleLive(){live=!live;$('lv').textContent=live?'Canlı izlemeyi durdur':'Canlı izle';const i=$('shot');
@@ -510,7 +518,7 @@ function zoom(){z=(z+1)%3;const i=$('shot');i.style.transform='scale('+[1,1.7,2.
 $('shot').onclick=e=>{const r=e.currentTarget.getBoundingClientRect();e.currentTarget.style.transformOrigin=((e.clientX-r.left)/r.width*100)+'% '+((e.clientY-r.top)/r.height*100)+'%'};
 function setQ(v){api('quality',{mode:v});toast('Görüntü kalitesi: '+({auto:'otomatik',fast:'hızlı (düşük netlik)',sharp:'net'}[v]))}
 function fitMode(){$('shot').style.objectFit=$('fit').value}
-setInterval(()=>{if(live)api('live')},8000);
+setInterval(()=>{if(live)api('live',{via:dOK?'direct':'relay'})},8000);
 
 async function load(){let r;try{r=await fetch('/api/state')}catch(e){$('err').textContent='Sunucuya ulaşılamadı. İnternetinizi kontrol edin; sunucu uyuyorsa 1 dakika bekleyip sayfayı yenileyin.';$('conn').textContent='● Sunucuya ulaşılamıyor';$('conn').style.color='var(--bad)';return}
  if(r.status!=200){$('login').classList.remove('hide');$('app').classList.add('hide');if($('err').textContent.startsWith('Sunucuya bağ'))$('err').textContent='';return}
